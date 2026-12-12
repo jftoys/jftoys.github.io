@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Pedido · JF Toys</title>
+<style>
+:root{--bg:#F6F7F9;--card:#fff;--ink:#1F2937;--muted:#5F6B7A;--line:#E3E7ED;--accent:#1F5FAD;--ok:#1E7A4C;--wa:#1E8A4A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:860px;margin:0 auto;padding:20px 16px 40px}
+.brand{font-weight:800;font-size:18px;color:var(--accent);margin:0 0 4px}
+h1{font-size:24px;margin:0 0 14px;line-height:1.2}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 14px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px}
+.g b{display:block;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+.g span{font-size:15.5px;font-weight:600}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.btn{appearance:none;border:0;border-radius:12px;padding:13px 18px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+.xl{background:var(--ok);color:#fff;font-size:16.5px}
+.wa{background:#fff;color:var(--wa);border:1.5px solid var(--wa)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th{background:#EEF2F7;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+.tot{display:flex;justify-content:space-between;align-items:baseline;font-size:18px;font-weight:800;margin-top:12px}
+.tot small{font-size:13px;color:var(--muted);font-weight:600}
+.err{background:#FDECEC;border-color:#F3C0C0}
+.muted{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<main class="w" id="app"><p class="muted">Cargando pedido…</p></main>
+<script>
+(() => {
+  const app = document.getElementById('app');
+  const NF = new Intl.NumberFormat('es-CO');
+  const money = v => '$' + NF.format(Math.round(Number(v) || 0));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const telFmt = d => (d && d.length === 10) ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : (d || '');
+
+  let d = null;
+  try {
+    const b64 = location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+    const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+    d = JSON.parse(new TextDecoder().decode(bytes));
+    if (!d || !Array.isArray(d.l)) throw new Error('sin productos');
+  } catch (e) {
+    app.innerHTML = '<p class="brand">JF Toys</p><div class="card err"><b>Este enlace de pedido no se pudo abrir.</b><br>Pídele al cliente que vuelva a enviar el pedido desde el catálogo.</div>';
+    return;
+  }
+
+  const tipo = d.m === 'mayor' ? 'Al por mayor' : 'Por unidad';
+  const conIva = d.iv ? ' (antes de IVA)' : '';
+  const fecha = (() => { try { return new Date(d.f).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return d.f || ''; } })();
+  const lineas = d.l.map(([ref, nombre, cant, precio, origen]) => ({ ref, nombre, cant: Number(cant) || 0, precio: Number(precio) || 0, origen: origen || '' }));
+  const total = lineas.reduce((s, x) => s + x.cant * x.precio, 0);
+  const uds = lineas.reduce((s, x) => s + x.cant, 0);
+  document.title = `Pedido ${d.i} · JF Toys`;
+
+  app.innerHTML = `
+    <p class="brand">JF Toys</p>
+    <h1>Pedido ${esc(d.i)}</h1>
+    <div class="btns">
+      <button class="btn xl" type="button" id="xl">⬇ Descargar en Excel</button>
+      ${d.t ? `<a class="btn wa" href="https://wa.me/57${esc(d.t)}" target="_blank" rel="noopener">Escribirle al cliente</a>` : ''}
+    </div>
+    <div class="card g">
+      <div><b>Cliente</b><span>${esc(d.c)}</span></div>
+      <div><b>Celular</b><span>${esc(telFmt(d.t))}</span></div>
+      <div><b>Pide desde</b><span>${esc(d.cc)}</span></div>
+      <div><b>Sede que despacha</b><span>${esc(d.s)}</span></div>
+      <div><b>Tipo de compra</b><span>${esc(tipo)}</span></div>
+      <div><b>Fecha</b><span>${esc(fecha)}</span></div>
+      ${d.n ? `<div style="grid-column:1/-1"><b>Comentario</b><span>${esc(d.n)}</span></div>` : ''}
+    </div>
+    <div class="card">
+      <div class="tw"><table>
+        <thead><tr><th>Ref.</th><th>Producto</th><th class="n">Cant.</th><th class="n">Precio${esc(conIva)}</th><th class="n">Subtotal</th><th>Sale de</th></tr></thead>
+        <tbody>${lineas.map(x => `<tr><td>${esc(x.ref)}</td><td>${esc(x.nombre)}</td><td class="n">${NF.format(x.cant)}</td><td class="n">${money(x.precio)}</td><td class="n">${money(x.cant * x.precio)}</td><td>${esc(x.origen)}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <div class="tot"><span>Total${esc(conIva)}<br><small>${NF.format(lineas.length)} referencias · ${NF.format(uds)} unidades</small></span><span>${money(total)}</span></div>
+    </div>
+    <p class="muted">Los precios son los que el cliente vio en el catálogo al hacer el pedido.</p>`;
+
+  const filas = () => [
+    [`Pedido ${d.i}`],
+    ['Cliente', d.c], ['Celular', telFmt(d.t)], ['Pide desde', d.cc], ['Sede que despacha', d.s],
+    ['Tipo de compra', tipo + conIva], ['Fecha', fecha], ['Comentario', d.n || ''], [],
+    ['Ref.', 'Producto', 'Cantidad', 'Precio unitario', 'Subtotal', 'Sale de'],
+    ...lineas.map(x => [x.ref, x.nombre, x.cant, x.precio, x.cant * x.precio, x.origen]),
+    [], ['', 'TOTAL', uds, '', total, '']
+  ];
+  const nombreArchivo = `Pedido ${d.i}`;
+
+  function descargarCSV() {
+    const csv = filas().map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = nombreArchivo + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function descargarXLSX() {
+    const X = window.XLSX;
+    const ws = X.utils.aoa_to_sheet(filas());
+    const r0 = 10, r1 = r0 + lineas.length; // filas de productos (0-index) y la del total
+    for (let r = r0; r <= r1 + 1; r++) for (const c of [3, 4]) { const cell = ws[X.utils.encode_cell({ r, c })]; if (cell && cell.t === 'n') cell.z = '"$"#,##0'; }
+    ws['!cols'] = [{ wch: 14 }, { wch: 46 }, { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 34 }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Pedido');
+    X.writeFile(wb, nombreArchivo + '.xlsx');
+  }
+  let cargando = null;
+  function cargarLibreria() {
+    if (window.XLSX) return Promise.resolve();
+    return cargando || (cargando = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = ok; s.onerror = mal; document.head.appendChild(s);
+    }));
+  }
+  cargarLibreria().catch(() => {});
+  document.getElementById('xl').addEventListener('click', async e => {
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Preparando Excel…';
+    try { await cargarLibreria(); descargarXLSX(); } catch (err) { descargarCSV(); }
+    b.disabled = false; b.textContent = '⬇ Descargar en Excel';
+  });
+})();
+</script>
+</body>
+</html>
