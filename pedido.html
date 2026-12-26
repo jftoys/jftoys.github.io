@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Pedido · JF Toys</title>
+<style>
+:root{--bg:#F6F7F9;--card:#fff;--ink:#1F2937;--muted:#5F6B7A;--line:#E3E7ED;--accent:#1F5FAD;--ok:#1E7A4C;--wa:#1E8A4A}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.w{max-width:860px;margin:0 auto;padding:20px 16px 40px}
+.brand{font-weight:800;font-size:18px;color:var(--accent);margin:0 0 4px}
+h1{font-size:24px;margin:0 0 14px;line-height:1.2}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 14px}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 18px}
+.g b{display:block;font-size:11.5px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;font-weight:700}
+.g span{font-size:15.5px;font-weight:600}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.btn{appearance:none;border:0;border-radius:12px;padding:13px 18px;font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:8px}
+.xl{background:var(--ok);color:#fff;font-size:16.5px}
+.wa{background:#fff;color:var(--wa);border:1.5px solid var(--wa)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:560px}
+th{background:#EEF2F7;text-align:left;font-size:12px;text-transform:uppercase;letter-spacing:.4px;color:var(--muted);padding:8px}
+td{border-bottom:1px solid var(--line);padding:8px;vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap}
+.tot{display:flex;justify-content:space-between;align-items:baseline;font-size:18px;font-weight:800;margin-top:12px}
+.tot small{font-size:13px;color:var(--muted);font-weight:600}
+.err{background:#FDECEC;border-color:#F3C0C0}
+.muted{color:var(--muted);font-size:13px}
+textarea{width:100%;min-height:180px;border:1px solid var(--line);border-radius:10px;padding:10px;font:inherit;font-size:14px;margin:10px 0}
+ol{margin:8px 0 0;padding-left:22px}
+</style>
+</head>
+<body>
+<main class="w" id="app"><p class="muted">Cargando pedido…</p></main>
+<script>
+(() => {
+  const app = document.getElementById('app');
+  const NF = new Intl.NumberFormat('es-CO');
+  const money = v => '$' + NF.format(Math.round(Number(v) || 0));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const cleanTel = s => { let d = String(s || '').replace(/\D/g, ''); if (d.length === 12 && d.startsWith('57')) d = d.slice(2); return d; };
+  const telFmt = d => (d && d.length === 10) ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : (d || '');
+  const num = s => Number(String(s || '').replace(/[^\d]/g, '')) || 0;   // "4.500" → 4500 (pesos sin decimales)
+
+  // ---- Leer el pedido que viene en el enlace ----
+  // Formato nuevo: "#z" + letras y números (comprimido). Formato anterior: "#ey…" (base64).
+  const B62 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  let LARGOS = null;   // LARGOS[k] = cuántos caracteres ocupan k bytes
+  function largos() {
+    if (LARGOS) return LARGOS;
+    const B = BigInt; LARGOS = []; let p = B(1), c = 0, lim = B(1);
+    for (let k = 0; k <= 32; k++) { while (p < lim) { p *= B(62); c++; } LARGOS[k] = c; lim *= B(256); }
+    return LARGOS;
+  }
+  function desdeB62(s) {
+    const B = BigInt, L = largos(), out = [];
+    for (let i = 0; i < s.length; i += L[32]) {
+      const ch = s.slice(i, i + L[32]); const k = L.indexOf(ch.length);
+      if (k < 0) throw new Error('largo');
+      let n = B(0); for (const c of ch) { const v = B62.indexOf(c); if (v < 0) throw new Error('caracter'); n = n * B(62) + B(v); }
+      const bytes = []; for (let j = 0; j < k; j++) { bytes.unshift(Number(n % B(256))); n = n / B(256); }
+      if (n !== B(0)) throw new Error('chunk');
+      out.push(...bytes);
+    }
+    return out;
+  }
+  function deslzw(bytes) {   // LZW de 9 a 16 bits (el mismo que usa el catálogo)
+    let pos = 0; const total = bytes.length * 8;
+    const leer = w => { let v = 0; for (let i = 0; i < w; i++, pos++) v = (v << 1) | ((bytes[pos >> 3] >> (7 - (pos & 7))) & 1); return v; };
+    const ancho = k => { let x = 256 + k, b = 0; while (x) { b++; x >>= 1; } return Math.min(16, b); };
+    const dic = []; for (let i = 0; i < 256; i++) dic.push([i]);
+    const out = []; let prev = null, k = 0;
+    while (total - pos >= ancho(k)) {
+      const code = leer(ancho(k)); k++;
+      let e;
+      if (code < dic.length) e = dic[code];
+      else if (code === dic.length && prev) e = prev.concat(prev[0]);
+      else throw new Error('codigo');
+      out.push(...e);
+      if (prev && dic.length < 65536) dic.push(prev.concat(e[0]));
+      prev = e;
+    }
+    return out;
+  }
+  function desdeEnlace(h) {
+    try { h = decodeURIComponent(h); } catch (e) {}
+    h = h.trim();
+    let bytes;
+    if (/^z/.test(h)) bytes = deslzw(desdeB62(h.slice(1).replace(/[^0-9A-Za-z]/g, '')));
+    else {
+      const b64 = h.replace(/[^A-Za-z0-9+/_-]/g, '').replace(/-/g, '+').replace(/_/g, '/');
+      const bin = atob(b64 + '==='.slice((b64.length + 3) % 4));
+      bytes = Array.from(bin, ch => ch.charCodeAt(0));
+    }
+    const d = JSON.parse(new TextDecoder().decode(new Uint8Array(bytes)));
+    if (!d || !Array.isArray(d.l) || !d.l.length) throw new Error('sin productos');
+    return d;
+  }
+
+  // ---- Plan B: armar el pedido con el texto del mensaje de WhatsApp ----
+  function desdeTexto(txt) {
+    const enl = txt.match(/pedido\.html#([^\s]+)/);
+    if (enl) { try { return desdeEnlace(enl[1]); } catch (e) {} }
+    const T = txt.replace(/\r/g, '').replace(/\*/g, '');
+    const campo = lbl => { const m = T.match(new RegExp('^[^\\S\\n]*' + lbl + ':[^\\S\\n]*(.*)$', 'mi')); return m ? m[1].trim() : ''; };
+    const idm = T.match(/Pedido\s+(?:JF Toys\s+)?([A-Z]{1,4}-\d{4}-\d{3,5})/i);
+    const tipoTxt = campo('Tipo'), sede = campo('Sede que despacha');
+    const lineas = T.split('\n'); const l = [];
+    for (let i = 0; i < lineas.length; i++) {
+      const m = lineas[i].match(/^\s*\d+\.\s+(.+)$/); if (!m) continue;
+      const q = (lineas[i + 1] || '').match(/^\s*([\d.]+)\s*x\s*\$\s*([\d.,]+)/i); if (!q) continue;
+      let ref = '', nombre = m[1].trim();
+      const r = nombre.match(/^Ref\.\s*(\S+)\s+-\s+(.+)$/); if (r) { ref = r[1]; nombre = r[2].trim(); }
+      const cant = num(q[1]), precio = num(q[2]);
+      let origen = sede ? `${sede} (${cant})` : '';
+      const ex = lineas[i + 2] || '';
+      if (/env[ií]o adicional/i.test(ex) && !/^\s*\d+\.\s/.test(ex)) {
+        const partes = [...ex.matchAll(/([\d.]+)\s+(?:de|desde)\s+([^+(]+)/g)].map(x => `${x[2].trim()} (${num(x[1])})`);
+        if (partes.length) origen = partes.join(', ');
+      }
+      l.push([ref, nombre, cant, precio, origen]);
+    }
+    if (!l.length) throw new Error('No encontré productos en ese texto.');
+    return { i: idm ? idm[1] : '', f: '', m: /mayor/i.test(tipoTxt) ? 'mayor' : 'detal', iv: /antes de IVA/i.test(tipoTxt) ? 1 : 0,
+      c: campo('Cliente'), t: cleanTel(campo('Celular')), cc: campo('Pide desde'), s: sede, n: campo('Comentario'), l, deTexto: 1 };
+  }
+
+  function pedirTexto(motivo) {
+    app.innerHTML = `<p class="brand">JF Toys</p>
+      ${motivo ? `<div class="card err"><b>${esc(motivo)}</b></div>` : ''}
+      <div class="card">
+        <b>Saca el Excel con el mensaje del pedido</b>
+        <ol class="muted"><li>En WhatsApp, mantén presionado el mensaje del pedido y toca <b>Copiar</b>.</li>
+        <li>Pégalo aquí abajo y toca <b>Ver pedido</b>.</li></ol>
+        <textarea id="txt" placeholder="Pega aquí el mensaje del pedido…"></textarea>
+        <div class="btns"><button class="btn xl" type="button" id="ver">Ver pedido</button></div>
+        <p class="muted" id="msg"></p>
+      </div>`;
+    document.getElementById('ver').addEventListener('click', () => {
+      const t = document.getElementById('txt').value;
+      try { mostrar(desdeTexto(t)); window.scrollTo(0, 0); }
+      catch (e) { document.getElementById('msg').textContent = 'No pude leer el pedido en ese texto. Copia el mensaje completo del pedido (desde "Pedido JF Toys" hasta el final) y vuelve a intentarlo.'; }
+    });
+  }
+
+  // ---- Mostrar el pedido y descargarlo en Excel ----
+  function mostrar(d) {
+    const tipo = d.m === 'mayor' ? 'Al por mayor' : 'Por unidad';
+    const conIva = d.iv ? ' (antes de IVA)' : '';
+    const fecha = (() => { if (!d.f) return ''; try { return new Date(d.f).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return d.f; } })();
+    const lineas = d.l.map(([ref, nombre, cant, precio, origen]) => ({ ref, nombre, cant: Number(cant) || 0, precio: Number(precio) || 0, origen: origen || '' }));
+    const total = lineas.reduce((s, x) => s + x.cant * x.precio, 0);
+    const uds = lineas.reduce((s, x) => s + x.cant, 0);
+    document.title = `Pedido ${d.i} · JF Toys`;
+
+    app.innerHTML = `
+      <p class="brand">JF Toys</p>
+      <h1>Pedido ${esc(d.i)}</h1>
+      <div class="btns">
+        <button class="btn xl" type="button" id="xl">⬇ Descargar en Excel</button>
+        ${d.t ? `<a class="btn wa" href="https://wa.me/57${esc(d.t)}" target="_blank" rel="noopener">Escribirle al cliente</a>` : ''}
+      </div>
+      <div class="card g">
+        <div><b>Cliente</b><span>${esc(d.c)}</span></div>
+        <div><b>Celular</b><span>${esc(telFmt(d.t))}</span></div>
+        <div><b>Pide desde</b><span>${esc(d.cc)}</span></div>
+        <div><b>Sede que despacha</b><span>${esc(d.s)}</span></div>
+        <div><b>Tipo de compra</b><span>${esc(tipo)}</span></div>
+        ${fecha ? `<div><b>Fecha</b><span>${esc(fecha)}</span></div>` : ''}
+        ${d.n ? `<div style="grid-column:1/-1"><b>Comentario</b><span>${esc(d.n)}</span></div>` : ''}
+      </div>
+      <div class="card">
+        <div class="tw"><table>
+          <thead><tr><th>Ref.</th><th>Producto</th><th class="n">Cant.</th><th class="n">Precio${esc(conIva)}</th><th class="n">Subtotal</th><th>Sale de</th></tr></thead>
+          <tbody>${lineas.map(x => `<tr><td>${esc(x.ref)}</td><td>${esc(x.nombre)}</td><td class="n">${NF.format(x.cant)}</td><td class="n">${money(x.precio)}</td><td class="n">${money(x.cant * x.precio)}</td><td>${esc(x.origen)}</td></tr>`).join('')}</tbody>
+        </table></div>
+        <div class="tot"><span>Total${esc(conIva)}<br><small>${NF.format(lineas.length)} referencias · ${NF.format(uds)} unidades</small></span><span>${money(total)}</span></div>
+      </div>
+      <p class="muted">Los precios son los que el cliente vio en el catálogo al hacer el pedido.${d.deTexto ? ' Este pedido se armó con el texto del mensaje de WhatsApp.' : ''}</p>`;
+
+    const filas = () => [
+      [`Pedido ${d.i}`],
+      ['Cliente', d.c], ['Celular', telFmt(d.t)], ['Pide desde', d.cc], ['Sede que despacha', d.s],
+      ['Tipo de compra', tipo + conIva], ['Fecha', fecha], ['Comentario', d.n || ''], [],
+      ['Ref.', 'Producto', 'Cantidad', 'Precio unitario', 'Subtotal', 'Sale de'],
+      ...lineas.map(x => [x.ref, x.nombre, x.cant, x.precio, x.cant * x.precio, x.origen]),
+      [], ['', 'TOTAL', uds, '', total, '']
+    ];
+    const nombreArchivo = `Pedido ${d.i || 'JF Toys'}`;
+
+    function descargarCSV() {
+      const csv = filas().map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = nombreArchivo + '.csv'; document.body.appendChild(a); a.click(); a.remove();
+    }
+    function descargarXLSX() {
+      const X = window.XLSX;
+      const ws = X.utils.aoa_to_sheet(filas());
+      const r0 = 10, r1 = r0 + lineas.length; // filas de productos (0-index) y la del total
+      for (let r = r0; r <= r1 + 1; r++) for (const c of [3, 4]) { const cell = ws[X.utils.encode_cell({ r, c })]; if (cell && cell.t === 'n') cell.z = '"$"#,##0'; }
+      ws['!cols'] = [{ wch: 14 }, { wch: 46 }, { wch: 10 }, { wch: 16 }, { wch: 16 }, { wch: 34 }];
+      const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, 'Pedido');
+      X.writeFile(wb, nombreArchivo + '.xlsx');
+    }
+    cargarLibreria().catch(() => {});
+    document.getElementById('xl').addEventListener('click', async e => {
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Preparando Excel…';
+      try { await cargarLibreria(); descargarXLSX(); } catch (err) { descargarCSV(); }
+      b.disabled = false; b.textContent = '⬇ Descargar en Excel';
+    });
+  }
+  let cargando = null;
+  function cargarLibreria() {
+    if (window.XLSX) return Promise.resolve();
+    return cargando || (cargando = new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = ok; s.onerror = () => { cargando = null; mal(); }; document.head.appendChild(s);
+    }));
+  }
+
+  const h = location.hash.slice(1);
+  if (!h) { pedirTexto(''); return; }
+  let d = null;
+  try { d = desdeEnlace(h); } catch (e) {
+    pedirTexto('Este enlace de pedido llegó incompleto o dañado, pero igual puedes sacar el Excel con el mensaje.');
+    return;
+  }
+  mostrar(d);
+})();
+</script>
+</body>
+</html>
